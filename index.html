@@ -33,14 +33,11 @@ li button{border:0;background:none;font-size:18px;color:#c33}
 <div class="days" id="days"></div>
 <svg id="dial" viewBox="0 0 400 400"></svg>
 <div class="pick">
-  <label><span>Số phút cho 1 lần quay</span><span id="pv"></span></label>
-  <input type="range" id="pr" min="1" max="300" step="1">
+  <label><span>Bấm là ghi luôn</span></label>
   <div class="row" id="chips"></div>
-</div>
-<div class="row" style="flex-wrap:nowrap">
-  <button class="big" id="go">▶ Quay</button>
-  <button class="big alt" id="pause" hidden>⏸ Tạm dừng</button>
-  <button class="big ghost" id="stop" hidden>⏹ Dừng</button>
+  <label style="margin-top:6px"><span>Số khác</span><span id="pv"></span></label>
+  <input type="range" id="pr" min="1" max="300" step="1">
+  <div class="row"><button class="big" id="go"></button></div>
 </div>
 <ul id="log"></ul>
 <div class="foot">Tuần này: <b id="wk"></b> · <button id="reset">Xoá cả tuần</button></div>
@@ -49,90 +46,57 @@ const MAX=300, DN=['T2','T3','T4','T5','T6','T7','CN'], K='quaygio.v1';
 const todayIdx=()=>(new Date().getDay()+6)%7;
 const weekKey=()=>{const d=new Date();d.setHours(0,0,0,0);d.setDate(d.getDate()-todayIdx());return d.toISOString().slice(0,10)};
 let S=JSON.parse(localStorage.getItem(K)||'null');
-if(!S||S.week!==weekKey()) S={week:weekKey(),days:[[],[],[],[],[],[],[]],pick:S?.pick||25,sel:todayIdx(),run:null};
+const fresh=()=>({week:weekKey(),days:[[],[],[],[],[],[],[]],pick:S?.pick||25,sel:todayIdx()});
+if(!S||S.week!==weekKey()) S=fresh(); delete S.run;
 const save=()=>localStorage.setItem(K,JSON.stringify(S));
 const used=i=>S.days[i].reduce((a,b)=>a+b.m,0);
 const fmt=m=>{m=Math.round(m);const h=Math.floor(m/60),r=m%60;return h?(r?`${h}g${r}p`:`${h} giờ`):`${r} phút`};
 const $=id=>document.getElementById(id);
-
-// run = {day, total(ms), left(ms) khi dừng, end(ts) khi đang chạy}
-const leftMs=()=>!S.run?0:S.run.end?Math.max(0,S.run.end-Date.now()):S.run.left;
-const elapsedMin=()=>S.run?(S.run.total-leftMs())/60000:0;
-
-function arc(a0,a1,r){ // a in phút (0..300) quanh vòng
+function arc(a0,a1,r){
   if(a1-a0>=MAX)a1=a0+MAX-.001;
   const p=a=>{const t=a/MAX*2*Math.PI-Math.PI/2;return[200+r*Math.cos(t),200+r*Math.sin(t)]};
   const [x0,y0]=p(a0),[x1,y1]=p(a1);
   return `M${x0} ${y0}A${r} ${r} 0 ${a1-a0>MAX/2?1:0} 1 ${x1} ${y1}`;
 }
 function drawDial(){
-  const i=S.sel,u=used(i),runHere=S.run&&S.run.day===i;
+  const i=S.sel,u=used(i);
   let g=`<circle cx="200" cy="200" r="170" fill="#fff"/>`;
-  for(let m=0;m<MAX;m++){ // vạch mỗi phút, đậm mỗi 5p/30p/60p
-    const t=m/MAX*2*Math.PI-Math.PI/2,L=m%60==0?16:m%30==0?11:m%5==0?6:2.5,w=m%60==0?3:m%5==0?1.5:.6;
-    g+=`<line x1="${200+188*Math.cos(t)}" y1="${200+188*Math.sin(t)}" x2="${200+(188-L)*Math.cos(t)}" y2="${200+(188-L)*Math.sin(t)}" stroke="#3B2F63" stroke-width="${w}"/>`;
-  }
+  for(let m=0;m<MAX;m+=5){const t=m/MAX*2*Math.PI-Math.PI/2,L=m%60==0?16:m%30==0?11:6,w=m%60==0?3:1.5;
+    g+=`<line x1="${200+188*Math.cos(t)}" y1="${200+188*Math.sin(t)}" x2="${200+(188-L)*Math.cos(t)}" y2="${200+(188-L)*Math.sin(t)}" stroke="#3B2F63" stroke-width="${w}"/>`}
   for(let h=0;h<5;h++){const t=h*60/MAX*2*Math.PI-Math.PI/2;g+=`<text x="${200+160*Math.cos(t)}" y="${200+160*Math.sin(t)+5}" text-anchor="middle" font-size="14" font-weight="700" fill="#3B2F63">${h}g</text>`}
   g+=`<path d="${arc(0,MAX,130)}" stroke="#EAE4FF" stroke-width="34" fill="none"/>`;
-  let a=0; for(const s of S.days[i]){g+=`<path d="${arc(a,Math.min(MAX,a+s.m),130)}" stroke="#7C6CF2" stroke-width="34" fill="none" stroke-linecap="butt"/><path d="${arc(Math.min(MAX,a+s.m)-.6,Math.min(MAX,a+s.m),130)}" stroke="#fff" stroke-width="34"/>`;a+=s.m}
-  let pick=runHere?S.run.total/60000:Math.min(S.pick,MAX-u);
-  if(pick>0){ // phần sắp/đang quay
-    g+=`<path d="${arc(u,u+pick,130)}" stroke="#FF6B6B" stroke-opacity=".3" stroke-width="34" fill="none"/>`;
-    if(runHere) g+=`<path d="${arc(u,u+elapsedMin()||u+.01,130)}" stroke="#FF6B6B" stroke-width="34" fill="none"/>`;
-  }
-  const hand=(runHere?u+elapsedMin():u)/MAX*2*Math.PI-Math.PI/2;
-  g+=`<line x1="200" y1="200" x2="${200+150*Math.cos(hand)}" y2="${200+150*Math.sin(hand)}" stroke="#3B2F63" stroke-width="5" stroke-linecap="round"/><circle cx="200" cy="200" r="9" fill="#3B2F63"/>`;
-  let c1,c2;
-  if(runHere){const s=Math.ceil(leftMs()/1000),h=Math.floor(s/3600),m=Math.floor(s%3600/60),ss=s%60;c1=(h?h+':':'')+String(m).padStart(2,'0')+':'+String(ss).padStart(2,'0');c2=S.run.end?'đang quay…':'tạm dừng'}
-  else{c1=fmt(u);c2=`đã dùng · còn ${fmt(MAX-u)}`}
-  g+=`<circle cx="200" cy="200" r="104" fill="#fff" opacity=".0"/><text class="center1" x="200" y="${runHere?190:192}" text-anchor="middle" style="font-size:${c1.length>6?36:44}px">${c1}</text><text class="center2" x="200" y="222" text-anchor="middle">${c2}</text>`;
+  let a=0; for(const s of S.days[i]){const e=Math.min(MAX,a+s.m);g+=`<path d="${arc(a,e,130)}" stroke="#7C6CF2" stroke-width="34" fill="none"/><path d="${arc(e-.6,e,130)}" stroke="#fff" stroke-width="34"/>`;a+=s.m}
+  const pick=Math.min(S.pick,MAX-u); if(pick>0)g+=`<path d="${arc(u,u+pick,130)}" stroke="#FF6B6B" stroke-opacity=".3" stroke-width="34" fill="none"/>`;
+  g+=`<text class="center1" x="200" y="192" text-anchor="middle">${fmt(u)}</text><text class="center2" x="200" y="222" text-anchor="middle">đã dùng · còn ${fmt(MAX-u)}</text>`;
   $('dial').innerHTML=g;
 }
 function drawDays(){
   $('days').innerHTML=DN.map((d,i)=>{const p=used(i)/MAX,r=13,C=2*Math.PI*r;
     return `<button class="day${i==S.sel?' on':''}${i==todayIdx()?' today':''}" data-i="${i}"><b>${d}</b>
     <svg width="34" height="34" viewBox="0 0 34 34"><circle cx="17" cy="17" r="${r}" stroke="#EAE4FF" stroke-width="5" fill="none"/>
-    <circle cx="17" cy="17" r="${r}" stroke="${S.run&&S.run.day==i?'#FF6B6B':'#7C6CF2'}" stroke-width="5" fill="none" stroke-dasharray="${C*p} ${C}" transform="rotate(-90 17 17)"/></svg>
+    <circle cx="17" cy="17" r="${r}" stroke="#7C6CF2" stroke-width="5" fill="none" stroke-dasharray="${C*p} ${C}" transform="rotate(-90 17 17)"/></svg>
     <small>${used(i)?fmt(used(i)):'–'}</small></button>`}).join('');
 }
 function drawLog(){
-  $('log').innerHTML=S.days[S.sel].map((s,k)=>`<li><span>Lần ${k+1} · <b>${fmt(s.m)}</b> · ${s.t}</span><button data-k="${k}">✕</button></li>`).join('');
+  $('log').innerHTML=S.days[S.sel].map((s,k)=>`<li><span>Lần ${k+1} · <b>${fmt(s.m)}</b> · ${s.t}</span><button data-k="${k}">✕</button></li>`).reverse().join('');
   $('wk').textContent=fmt(S.days.reduce((a,_,i)=>a+used(i),0));
 }
 function drawCtl(){
-  const room=MAX-used(S.sel),running=!!S.run;
+  const room=MAX-used(S.sel);
   $('pr').max=Math.max(1,room); $('pr').value=Math.min(S.pick,room)||1; $('pv').textContent=fmt(Math.min(S.pick,room));
-  $('chips').innerHTML=[5,10,15,25,30,45,60,90,120].map(m=>`<button class="chip${m==S.pick?' on':''}" data-m="${m}" ${m>room?'disabled style="opacity:.35"':''}>${fmt(m)}</button>`).join('');
-  $('go').hidden=running&&!!S.run.end; $('go').textContent=running?'▶ Tiếp tục':'▶ Quay';
-  $('go').disabled=!running&&room<=0; if(!running&&room<=0)$('go').textContent='Đã đủ 5 giờ';
-  $('pause').hidden=!(running&&S.run.end); $('stop').hidden=!running;
-  $('pr').disabled=running; document.querySelectorAll('.chip').forEach(b=>b.disabled=b.disabled||running);
+  $('chips').innerHTML=[5,10,15,20,25,30,45,60,90,120].map(m=>`<button class="chip" data-m="${m}" ${m>room?'disabled style="opacity:.35"':''}>+${fmt(m)}</button>`).join('');
+  $('go').disabled=room<=0; $('go').textContent=room<=0?'Đã đủ 5 giờ':`+ Ghi ${fmt(Math.min(S.pick,room))}`;
 }
 const draw=()=>{drawDays();drawDial();drawLog();drawCtl()};
-
-function finish(minutes,alarm){
-  const m=Math.round(minutes*10)/10;
-  if(m>=0.5) S.days[S.run.day].push({m:Math.round(m),t:new Date().toLocaleTimeString('vi',{hour:'2-digit',minute:'2-digit'})});
-  S.run=null; save(); draw();
-  if(alarm){try{const a=new AudioContext();[0,.35,.7].forEach(d=>{const o=a.createOscillator(),g=a.createGain();o.frequency.value=880;o.connect(g);g.connect(a.destination);g.gain.setValueAtTime(.3,a.currentTime+d);g.gain.exponentialRampToValueAtTime(.001,a.currentTime+d+.3);o.start(a.currentTime+d);o.stop(a.currentTime+d+.3)})}catch(e){}
-    navigator.vibrate?.([300,150,300]);
-    if(window.Notification?.permission==='granted')new Notification('⏰ Hết giờ!',{body:`Xong lượt ${fmt(m)}`});
-    setTimeout(()=>alert(`⏰ Hết giờ! Xong lượt ${fmt(m)}.`),50);}
-}
-$('go').onclick=()=>{
-  if(window.Notification?.permission==='default')Notification.requestPermission();
-  if(S.run){S.run.end=Date.now()+S.run.left;delete S.run.left}
-  else{const m=Math.min(S.pick,MAX-used(S.sel));if(m<=0)return;S.run={day:S.sel,total:m*60000,end:Date.now()+m*60000}}
-  save();draw();
-};
-$('pause').onclick=()=>{S.run.left=leftMs();S.run.end=null;save();draw()};
-$('stop').onclick=()=>{if(confirm(`Dừng lượt này và ghi ${fmt(elapsedMin())} đã chạy?`))finish(elapsedMin(),false)};
+function add(m){m=Math.min(m,MAX-used(S.sel));if(m<=0)return;
+  S.days[S.sel].push({m,t:new Date().toLocaleTimeString('vi',{hour:'2-digit',minute:'2-digit'})});
+  navigator.vibrate?.(30); save(); draw();}
+$('go').onclick=()=>add(S.pick);
+$('chips').onclick=e=>{const m=e.target.dataset.m;if(m)add(+m)};
 $('pr').oninput=e=>{S.pick=+e.target.value;save();drawDial();drawCtl()};
-$('chips').onclick=e=>{const m=e.target.dataset.m;if(m&&!S.run){S.pick=+m;save();drawDial();drawCtl()}};
 $('days').onclick=e=>{const b=e.target.closest('.day');if(b){S.sel=+b.dataset.i;save();draw()}};
-$('log').onclick=e=>{const k=e.target.dataset.k;if(k!=null&&confirm('Xoá lượt này?')){S.days[S.sel].splice(k,1);save();draw()}};
-$('reset').onclick=()=>{if(confirm('Xoá toàn bộ số liệu tuần này?')){S.days=[[],[],[],[],[],[],[]];S.run=null;save();draw()}};
-setInterval(()=>{if(S.run&&S.run.end){if(leftMs()<=0)finish(S.run.total/60000,true);else{drawDial();}}
-  if(S.week!==weekKey()&&!S.run){S={week:weekKey(),days:[[],[],[],[],[],[],[]],pick:S.pick,sel:todayIdx(),run:null};save();draw()}},500);
+$('log').onclick=e=>{const k=e.target.dataset.k;if(k!=null){S.days[S.sel].splice(k,1);save();draw()}};
+$('reset').onclick=()=>{if(confirm('Xoá toàn bộ số liệu tuần này?')){S=fresh();save();draw()}};
+setInterval(()=>{if(S.week!==weekKey()){S=fresh();save();draw()}},60000);
 draw();
 </script></body></html>
